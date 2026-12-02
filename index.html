@@ -204,6 +204,7 @@ const I18N = {
     sLenient:'초보자 관대 판정 (애매하게 들리면 목표 성조로 인정)',
     sUpload:'인식 기록 익명 전송',
     hudOk:'✓ 맞아요!', hudTry:'다시 읽어 보세요', hudNext:'다음:', hudMiss:'다음 글자로 넘어가요',
+    heardPre:'', heardPost:'처럼 들렸어요',
     menuPrivacy:'인식을 개선하기 위해 인식 기록을 익명으로 수집해요 (녹음은 포함되지 않아요). 설정에서 끌 수 있어요.',
     tip:'소리 크기가 아니라 음높이의 모양으로 판별해요. 1성은 높고 평평하게, 2성은 올라가게, 3성은 내려갔다 올라오게, 4성은 높은 데서 뚝 떨어지게 말하세요. 주변 소음에 맞춰 기준이 자동으로 조정돼요. 음량 막대의 검은 선을 넘으면 목소리로 인식해요.',
     toneName:n=>`${n}성`,
@@ -272,6 +273,7 @@ const I18N = {
     sLenient:'Beginner leniency (an unclear tone counts as the target tone)',
     sUpload:'Send recognition logs anonymously',
     hudOk:'✓ Correct!', hudTry:'Try again', hudNext:'Next:', hudMiss:'Next word',
+    heardPre:'Sounded like', heardPost:'',
     menuPrivacy:'To improve recognition, recognition logs are collected anonymously (no audio recordings). You can turn this off in the settings.',
     tip:'Detection uses the shape of your pitch, not loudness. Tone 1: high and level. Tone 2: rising. Tone 3: dips low, then rises. Tone 4: falls sharply from high. The threshold adapts to background noise automatically; anything past the black line on the level bar counts as voice.',
     toneName:n=>`Tone ${n}`,
@@ -386,7 +388,21 @@ const CF = '"PingFang SC","Microsoft YaHei","Noto Sans SC","Apple SD Gothic Neo"
 //       Tone 3 but dipping first and rising at the end counts as Tone 2 (lenient2:"dip"); not in the cooldown
 // v3i9 = v3i8 + Tone 3 card "low" leniency: low point 3.2+ st (was 3.5) under Tone 1, ends at most 0.8 st (was 0.6)
 //       above its start (sheet vpf9zupr v3i8: 好 -3.25, 小 endRel 0.61 just missed it; her tones move little)
-const APP_VERSION = "v3i9";
+// v3i10 = v3i9 + drawing only: a big faint tone mark behind the card to read, a "sounded like Tone n" bubble over
+//       the fish after a wrong reading, bigger fish and word cards (UI_SCALE). Recognition and play unchanged.
+// v3i11 = v3i10 + drawing only: a tone mark behind every card not read yet (the current one stronger), a white
+//       ring around the marks, the right / wrong reading shown in the bubble instead of float texts
+const APP_VERSION = "v3i11";
+// Drawing sizes (game units). UI_SCALE enlarges the word cards, the fish (looks only: the hit radius BR is
+// unchanged) and the "sounded like" bubble; change it here only.
+const UI_SCALE = 1.3;
+// Big tone mark behind the card to read: square box (centred on the card), line width, opacity. Not scaled.
+const MARK_BOX = 203, MARK_LINE = 30, MARK_ALPHA = 0.35;
+// v3i11: marks of the other cards not read yet (the one the "Say" bar shows uses MARK_ALPHA), and the thin white
+// half-transparent ring around every mark (width on each side, opacity)
+const MARK_ALPHA_NEXT = 0.25, MARK_RING = 2, MARK_RING_ALPHA = 0.45;
+// "Sounded like Tone n" bubble after a wrong reading: seconds shown, of which the last FADE fade out
+const BUBBLE_S = 1.5, BUBBLE_FADE = 0.3;
 // Where the recognition log of each game is sent (Google Apps Script web app URL, ends in /exec).
 // While it is not an https:// address nothing is sent.
 const LOG_URL = "https://script.google.com/macros/s/AKfycbyf8HQvV4mMb5x-WWOCm2TqMXNlyHWIBGnKH30d9ozhTLjKRKvAMhAzcTMeck7MnibRPw/exec";
@@ -1438,15 +1454,17 @@ function applyTone(tone, source, info){
   if(tgt && !tgt.answered){
     const wd=`${tgt.word[0]} ${tgt.word[1]} = ${meaning(tgt.word)}`;
     if(tgt.tone===tone){
-      tgt.answered=true; game.stats[tone][1]++; floatText('✓ '+wd, T.color);
+      tgt.answered=true; game.stats[tone][1]++;
+      game.bubble={kind:'ok', word:tgt.word, tone:tgt.tone, t0:game.t};   // v3i11: "✓ 大 dà = 크다" in the bubble over the fish (was a float text)
       game.hud={kind:'ok', t0:game.t, until:game.t+0.6, word:tgt.word};   // green "Correct!" on the bar
       if(tut){
         const wasFrozen=tut.frozen; tut.frozen=false;
         coach(wasFrozen ? L().tutGood : (remOf(tgt) < LATE_S ? L().tutLate : L().tutGoodTime));
       }
     } else {
-      floatText(L().need(toneName(tgt.tone), `${tgt.word[0]} ${tgt.word[1]}`), '#2b2a28');
       game.hud={kind:'bad', t0:game.t, until:game.t+0.8};   // orange "Try again" (never which tone was heard)
+      // "sounded like Tone n" over the fish (drawing only); v3i11: the "Tone n needed: …" float text is gone
+      if(source==='voice') game.bubble={kind:'heard', tone, t0:game.t};
       // tutorial pause: a wrong tone doesn't move the fish, it just explains and waits for another try
       if(tut && tut.frozen){ coach(L().tutWrong(toneName(tone), toneName(tgt.tone), L().shape[tgt.tone]) + coachWord(tgt)); return; }
       return;   // wrong in range: the fish does not move, the same card can be read again
@@ -1611,6 +1629,9 @@ function draw(){
   for(let l=1;l<LANES;l++){ ctx.beginPath(); ctx.moveTo(0,laneTop(l)); ctx.lineTo(W,laneTop(l)); ctx.stroke(); }
   ctx.setLineDash([]);
 
+  // big faint tone marks behind every card not read yet (v3i11); drawn before the obstacles, so they sit behind them
+  drawToneMarks();
+
   // obstacles
   const tgt=currentTarget();
   for(const o of g.obs){
@@ -1658,13 +1679,14 @@ function draw(){
       const isT = o===tgt, lit = isT && o.litRem!=null && !o.answered;
       ctx.globalAlpha = isT?1:0.6;
       // the card to read now pulses with a glow; later cards stay dim
-      if(lit){ ctx.shadowColor=col; ctx.shadowBlur=6+14*(0.5+0.5*Math.sin(g.t*8)); }
-      ctx.fillStyle='#fffdf8'; rr(cx-30,cy-26,60,52,10); ctx.fill();
-      ctx.lineWidth=lit?4:(isT?3:1.5); ctx.strokeStyle=o.answered?'#2f9e44':col; ctx.stroke();
+      const S=UI_SCALE;   // v3i10: card size × UI_SCALE, same centre
+      if(lit){ ctx.shadowColor=col; ctx.shadowBlur=(6+14*(0.5+0.5*Math.sin(g.t*8)))*S; }
+      ctx.fillStyle='#fffdf8'; rr(cx-30*S,cy-26*S,60*S,52*S,10*S); ctx.fill();
+      ctx.lineWidth=(lit?4:(isT?3:1.5))*S; ctx.strokeStyle=o.answered?'#2f9e44':col; ctx.stroke();
       ctx.shadowBlur=0;
-      ctx.fillStyle='#2b2a28'; ctx.font='bold 24px '+CF; ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText(o.word[0],cx,cy-6);
-      ctx.fillStyle=col; ctx.font='bold 13px '+CF; ctx.fillText(o.word[1],cx,cy+15);
+      ctx.fillStyle='#2b2a28'; ctx.font='bold '+Math.round(24*S)+'px '+CF; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(o.word[0],cx,cy-6*S);
+      ctx.fillStyle=col; ctx.font='bold '+Math.round(13*S)+'px '+CF; ctx.fillText(o.word[1],cx,cy+15*S);
       ctx.globalAlpha=1;
     }
   }
@@ -1697,8 +1719,8 @@ function draw(){
   for(const p of g.particles){ ctx.globalAlpha=1-p.t/p.life; ctx.fillStyle=p.color; ctx.fillRect(p.x-2,p.y-2,4,4); }
   ctx.globalAlpha=1;
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
-  for(const f of g.floats){ ctx.globalAlpha=Math.min(1,2-f.t*1.4); ctx.fillStyle=f.color; ctx.font='bold 18px '+CF; ctx.fillText(f.text,f.x,f.y); }
-  ctx.globalAlpha=1;
+  drawFloats();        // v3i10: same texts, placed so they do not overlap
+  drawHeardBubble();   // v3i10
   ctx.restore();
 
   // HUD: score & hearts
@@ -1776,7 +1798,7 @@ function drawHUD(){
 }
 // A little orange fish facing right; its tail wags, faster while dashing
 function drawFish(x,y,tilt,dash){
-  ctx.save(); ctx.translate(x,y); ctx.rotate(tilt);
+  ctx.save(); ctx.translate(x,y); ctx.scale(UI_SCALE,UI_SCALE); ctx.rotate(tilt);   // v3i10: drawn × UI_SCALE (hit radius BR unchanged)
   const wag=Math.sin(game.t*(dash?28:12))*5, body=dash?'#ff6b3d':'#ff922b';
   ctx.strokeStyle='#2b2a28'; ctx.lineWidth=2; ctx.lineJoin='round';
   // tail
@@ -1798,6 +1820,135 @@ function drawFish(x,y,tilt,dash){
   ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(10,-4,4.5,0,7); ctx.fill(); ctx.stroke();
   ctx.fillStyle='#2b2a28'; ctx.beginPath(); ctx.arc(11.5,-4,2,0,7); ctx.fill();
   ctx.beginPath(); ctx.arc(17,4,2.5,-0.3,1.6); ctx.stroke();
+  ctx.restore();
+}
+// Big faint mark of a card's tone, centred on the card, behind the obstacles. Shapes are in a 200×200 box and
+// drawn in a MARK_BOX square. If its lower end would reach into the sand, it is moved up above GROUND.
+// v3i11: every card not read yet has one (gone once it is answered, or once the fish has passed it; a card read
+// wrong keeps it); the one the "Say" bar shows (hudTarget) at MARK_ALPHA, the others at MARK_ALPHA_NEXT, drawn
+// last so it is on top. A thin white half-transparent ring (MARK_RING / MARK_RING_ALPHA) around each mark keeps
+// its colour readable over the dark water.
+const MARK_SHAPES = { 1:[[12,100],[188,100]], 2:[[40,152],[162,46]], 3:[[38,62],[98,160],[166,40]], 4:[[42,46],[160,156]] };
+let markCv = null;   // offscreen canvas for the white ring (the ring only, without its inside)
+function drawToneMarks(){
+  const h = hudTarget();
+  const open = game.obs.filter(o => o.word && !o.answered && !pastObs(o) && o.x - game.dist - MARK_BOX/2 < W);
+  for(const o of open) if(o !== h) drawToneMark(o, MARK_ALPHA_NEXT);
+  if(h && open.includes(h)) drawToneMark(h, MARK_ALPHA);
+}
+function drawToneMark(o, alpha){
+  const k = MARK_BOX/200, P = MARK_SHAPES[o.tone];
+  const cx = o.x - game.dist + o.w/2;
+  let cy = o.type==='gate' ? laneY(o.gap) : laneY(o.type==='glass' ? o.fromLane : o.lane);
+  const bottom = cy + (Math.max(...P.map(p=>p[1])) - 100)*k + MARK_LINE/2 + MARK_RING;
+  if(bottom > GROUND) cy -= bottom - GROUND;
+  const path = c => { c.beginPath(); P.forEach(([px,py],i) => { const x = cx+(px-100)*k, y = cy+(py-100)*k; i ? c.lineTo(x,y) : c.moveTo(x,y); }); };
+  // white ring: a wider white stroke with the mark's own stroke cut out of it, drawn on an offscreen canvas
+  if(MARK_RING > 0 && MARK_RING_ALPHA > 0){
+    if(!markCv) markCv = document.createElement('canvas');
+    if(markCv.width !== cv.width || markCv.height !== cv.height){ markCv.width = cv.width; markCv.height = cv.height; }
+    const m = markCv.getContext('2d');
+    m.setTransform(1,0,0,1,0,0); m.clearRect(0,0,markCv.width,markCv.height);
+    m.setTransform(ctx.getTransform());
+    m.lineCap = 'round'; m.lineJoin = 'round';
+    m.globalCompositeOperation = 'source-over'; m.strokeStyle = '#fff'; m.lineWidth = MARK_LINE + 2*MARK_RING; path(m); m.stroke();
+    m.globalCompositeOperation = 'destination-out'; m.lineWidth = MARK_LINE; path(m); m.stroke();
+    m.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = MARK_RING_ALPHA; ctx.drawImage(markCv, 0, 0); ctx.restore();
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha; ctx.strokeStyle = TONES[o.tone].color; ctx.lineWidth = MARK_LINE;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  path(ctx); ctx.stroke();
+  ctx.restore();
+}
+// v3i10: bubble over the fish (game.bubble). After a wrong reading: "Sounded like Tone n" ({kind:'heard', tone});
+// v3i11: after a right one: "✓ 大 dà = 크다" ({kind:'ok', word, tone}). One at a time: a new one replaces the one
+// shown. Follows the fish, stays inside the play area (below the fish when there is no room above), fades out
+// after BUBBLE_S.
+// v3i10: the float texts (same texts and timing as before; only where they are drawn changes): kept apart (the
+// newest stays where it is, each older one at least FLOAT_GAP above the next) and out from behind the bubble.
+const FLOAT_GAP = 22;
+// v3i11: the right / wrong reading texts are no longer floats (they are in the bubble); only "쨍!" etc. are left.
+function drawFloats(){
+  const g = game, B = heardBubbleBox(), pos = new Map();
+  let prev = null;
+  for(const f of g.floats.slice().sort((a,b) => a.t-b.t)){   // newest first
+    let y = f.y; if(prev!=null && y > prev - FLOAT_GAP) y = prev - FLOAT_GAP;
+    // not behind the bubble either: over it (or under it when it hangs below the fish)
+    if(B && y > B.by - 4 && y - 18 < B.by + B.bh + B.tri) y = B.below ? B.by + B.bh + 6 + 16 : B.by - 6;
+    pos.set(f, y); prev = y;
+  }
+  ctx.font='bold 18px '+CF; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  for(const f of g.floats){ ctx.globalAlpha=Math.min(1,2-f.t*1.4); ctx.fillStyle=f.color; ctx.fillText(f.text,f.x,pos.get(f)); }
+  ctx.globalAlpha=1;
+}
+// Where the bubble goes now (null when none is shown). Also used to keep the wrong-reading float text clear of it.
+function heardBubbleBox(){
+  const bub = game.bubble; if(!bub) return null;
+  const age = game.t - bub.t0; if(age < 0 || age > BUBBLE_S) return null;
+  const S = UI_SCALE, fs = 16*S, padY = 6*S, padX = 10*S, rad = 10*S, tri = 10*S, gap = 5*S;
+  const tagPad = 6*S, space = 6*S;
+  // contents, left to right: {text, color, tag (background colour of a tone label)}
+  //   wrong ("heard"): [pre] [Tone n label] [post]      right ("ok", v3i11): ✓ 大 dà = 크다
+  const dark = '#2b2a28', parts = [];
+  if(bub.kind === 'ok'){
+    const wd = bub.word;
+    parts.push({text:'✓', color:'#2f9e44'}, {text:wd[0], color:dark}, {text:wd[1], color:TONES[bub.tone].color}, {text:'= '+meaning(wd), color:dark});
+  } else {
+    const pre = L().heardPre || '', post = L().heardPost || '';
+    if(pre) parts.push({text:pre, color:dark});
+    parts.push({text:toneName(bub.tone), color:dark, tag:TONES[bub.tone].color});
+    if(post) parts.push({text:post, color:dark});
+  }
+  ctx.save(); ctx.font = 'bold '+Math.round(fs)+'px '+CF;
+  for(const p of parts) p.w = ctx.measureText(p.text).width + (p.tag ? tagPad*2 : 0);
+  ctx.restore();
+  const bw = padX*2 + parts.reduce((s,p) => s + p.w, 0) + space*(parts.length-1);
+  const bh = fs + 6*S + padY*2;   // room for a tone label, which is a little taller than the text
+  const fx = BX, fy = game.bird.y, fishTop = (BR+9)*S, fishBot = (BR+4)*S;
+  const below = fy - fishTop - gap - tri - bh < 4;                     // no room above: show it under the fish
+  let by = below ? fy + fishBot + gap + tri : fy - fishTop - gap - tri - bh;
+  by = Math.max(4, Math.min(GROUND - bh - 4, by));
+  const bx = Math.max(4, Math.min(W - bw - 4, fx - bw/2));
+  const tx = Math.max(bx + rad + tri, Math.min(bx + bw - rad - tri, fx));   // the little triangle points at the fish
+  return {bub, age, S, fs, padY, padX, rad, tri, tagPad, space, parts, bw, bh, bx, by, tx, below, fy, fishTop, fishBot};
+}
+function drawHeardBubble(){
+  const B = heardBubbleBox(); if(!B){ if(game.bubble && game.t - game.bubble.t0 > BUBBLE_S) game.bubble = null; return; }
+  const {age, S, fs, padX, rad, tri, tagPad, space, parts, bw, bh, bx, by, tx, below} = B;
+  const bw0 = 2*S, tagRad = 6*S;
+  ctx.save();
+  ctx.font = 'bold '+Math.round(fs)+'px '+CF; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.globalAlpha = age > BUBBLE_S - BUBBLE_FADE ? Math.max(0, (BUBBLE_S - age)/BUBBLE_FADE) : 1;
+  // box + triangle as one outline
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, rad);
+  ctx.fillStyle = '#fffdf8'; ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 6*S; ctx.shadowOffsetY = 2*S;
+  ctx.fill();
+  ctx.beginPath();
+  if(below){ ctx.moveTo(tx-tri, by+1); ctx.lineTo(tx, by-tri); ctx.lineTo(tx+tri, by+1); }
+  else { ctx.moveTo(tx-tri, by+bh-1); ctx.lineTo(tx, by+bh+tri); ctx.lineTo(tx+tri, by+bh-1); }
+  ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.lineWidth = bw0; ctx.strokeStyle = '#2b2a28'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, rad); ctx.stroke();
+  // triangle: cover the box border under it, then draw its two sides
+  ctx.fillStyle = '#fffdf8'; ctx.beginPath();
+  if(below){ ctx.moveTo(tx-tri+bw0, by+bw0); ctx.lineTo(tx, by-tri+bw0); ctx.lineTo(tx+tri-bw0, by+bw0); }
+  else { ctx.moveTo(tx-tri+bw0, by+bh-bw0); ctx.lineTo(tx, by+bh+tri-bw0); ctx.lineTo(tx+tri-bw0, by+bh-bw0); }
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  if(below){ ctx.moveTo(tx-tri, by); ctx.lineTo(tx, by-tri); ctx.lineTo(tx+tri, by); }
+  else { ctx.moveTo(tx-tri, by+bh); ctx.lineTo(tx, by+bh+tri); ctx.lineTo(tx+tri, by+bh); }
+  ctx.stroke();
+  // contents
+  let x = bx + padX; const my = by + bh/2;
+  for(const p of parts){
+    if(p.tag){ ctx.fillStyle = p.tag; rr(x, my - fs/2 - 3*S, p.w, fs + 6*S, tagRad); ctx.fill(); }
+    ctx.fillStyle = p.color; ctx.fillText(p.text, x + (p.tag ? tagPad : 0), my);
+    x += p.w + space;
+  }
   ctx.restore();
 }
 // Rough, rounded reef rock with spots and a few barnacles. `seed` keeps the pattern stable as it scrolls.
