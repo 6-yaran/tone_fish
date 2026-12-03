@@ -57,6 +57,29 @@
   label.chk input{margin-top:2px}
   label.sl{display:block;font-size:13px;margin:8px 0 2px;color:var(--muted)}
   label.sl output{float:right;color:var(--ink);margin-left:8px}
+  /* v3i12: player mode (default) hides the live pitch plot and the recognition settings; ?dev=1 shows them */
+  body:not(.dev) #pitchCard, body:not(.dev) #settingsCard{display:none}
+  #uploadFoot{max-width:1280px;margin:0 auto;padding:0 20px 22px;font-size:12px;color:var(--muted);line-height:1.5}
+  #uploadFoot label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;color:var(--ink)}
+  #uploadFoot label input{margin:0}
+  @media (max-width:900px){#uploadFoot{padding:0 16px 18px}}
+  /* v3i13: player mode also hides the tone legend (shown by the "?" button) and the 1–4 buttons (shown only when
+     the microphone cannot be used: body.nomic). Keys 1–4 keep working. */
+  body:not(.dev) #legend{display:none}
+  body:not(.dev):not(.nomic) #keysCard{display:none}
+  #lang{margin-left:auto}
+  .helpBtn{width:30px;height:30px;padding:0;border-radius:50%;background:#ece6da;color:var(--ink);font-weight:700;font-size:16px;align-self:center;flex:none}
+  #helpPop{position:fixed;inset:0;z-index:20;background:rgba(20,30,40,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+  #helpPop.hidden{display:none}
+  #helpPop .helpBox{background:var(--panel);border-radius:14px;padding:14px 16px 12px;max-width:420px;width:100%;max-height:calc(100% - 16px);overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+  #helpPop h3{margin:0 0 10px;font-size:16px}
+  #helpClose{width:100%;margin-top:12px}
+  /* v3i14: desktop player mode: one column (play area, microphone, upload line), as wide as the play area was
+     beside the side column, centred; its height fits the window (layout()) */
+  @media (min-width:901px){
+    body:not(.dev) main{grid-template-columns:minmax(0,1fr);max-width:924px;gap:10px;padding-bottom:8px}
+    body:not(.dev) header, body:not(.dev) #uploadFoot{max-width:924px}
+  }
   input[type=range]{width:100%}
   details summary{cursor:pointer;font-size:14px;color:var(--muted);font-weight:600}
   .tip{font-size:12px;color:var(--muted);line-height:1.55;margin:8px 0 0}
@@ -73,8 +96,8 @@
   #coach{position:absolute;left:28%;right:12px;bottom:13%;
     background:rgba(255,253,248,.97);border:2px solid #f08c00;border-radius:14px;padding:10px 16px 4px;
     box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:15px;line-height:1.55;text-align:center;z-index:5}
-  /* phones: sits right under the play area so it never covers the fish or the cards */
-  #stageWrap.narrow #coach{position:static;border-width:3px 0 0;border-radius:0;box-shadow:none;padding:10px 14px 4px;font-size:14.5px}
+  /* v3i14: laid over the play area on its top or bottom edge (placed by positionCoach), not under it */
+  #stageWrap.narrow #coach{left:8px;right:8px;bottom:auto;border-width:2px;border-radius:12px;padding:7px 12px 2px;font-size:14px;line-height:1.45}
   #coach.hidden{display:none}
   #coach .say{font-size:22px;font-weight:700}
   #coach small{color:var(--muted);font-size:12.5px}
@@ -114,6 +137,26 @@
     .dialog p{font-size:15px}
     .moves{font-size:15px}
     .dialog button,.dialog select{padding:12px 18px;font-size:16px}
+    /* v3i13 player mode: everything on one screen (the play area takes what is left, see layout()) */
+    body:not(.dev) header{padding:6px 16px 0;align-items:center;flex-wrap:nowrap}
+    body:not(.dev) header h1{font-size:18px}
+    body:not(.dev) header span{display:none}
+    body:not(.dev) main{gap:8px;padding:6px 16px 6px}
+    body:not(.dev) #micCard{padding:8px 10px}
+    body:not(.dev) #micBtn{padding:10px;font-size:15px}
+    body:not(.dev) #micStatus{margin-top:4px;font-size:12px;min-height:0}
+    body:not(.dev) #uploadFoot{padding:0 16px calc(6px + env(safe-area-inset-bottom))}
+    /* v3i14: the start dialog fits one phone screen without scrolling (same texts, tighter spacing) */
+    body:not(.dev) #overlay{padding:8px}
+    body:not(.dev) .dialog{padding:12px 14px;max-height:calc(100% - 4px)}
+    body:not(.dev) .dialog h2{font-size:18px;margin:0 0 4px}
+    body:not(.dev) .dialog p{font-size:14px;line-height:1.4;margin:4px 0}
+    body:not(.dev) .dialog .micHintMenu{font-size:12px !important;margin:2px 0 4px !important}
+    body:not(.dev) .dialog .micBig{padding:9px 14px;font-size:15px;margin:4px 0 2px}
+    body:not(.dev) .dialog .moves{font-size:14px;gap:1px 10px;margin:6px auto}
+    body:not(.dev) .dialog .row{margin-top:8px;gap:6px}
+    body:not(.dev) .dialog button, body:not(.dev) .dialog select{padding:9px 14px;font-size:15px}
+    body:not(.dev) .dialog .tip{font-size:12px}
   }
 </style>
 </head>
@@ -125,7 +168,16 @@
     <option value="ko">한국어</option>
     <option value="en">English</option>
   </select>
+  <button id="helpBtn" class="helpBtn" aria-label="?">?</button>
 </header>
+<!-- v3i13: tone shapes and example words, opened by the "?" button (the game pauses while it is open) -->
+<div id="helpPop" class="hidden" role="dialog" aria-modal="true">
+  <div class="helpBox">
+    <h3 data-i18n="helpTitle"></h3>
+    <div class="legend" id="helpLegend"></div>
+    <button id="helpClose" data-i18n="helpClose"></button>
+  </div>
+</div>
 <main>
   <section>
     <div id="stageWrap">
@@ -172,13 +224,17 @@
       <label class="sl"><span data-i18n="sEnd"></span><output id="o_end"></output></label>
       <input type="range" id="s_end" min="80" max="400" step="10">
       <label class="sl"><input type="checkbox" id="s_lenient"> <span data-i18n="sLenient"></span></label>
-      <label class="sl"><input type="checkbox" id="s_upload"> <span data-i18n="sUpload"></span></label>
       <p class="tip" data-i18n="tip"></p>
       <button class="ghost" id="logBtn" style="width:100%;margin-top:10px;font-size:14px" data-i18n="logBtn"></button>
       <p class="tip" id="logMsg" data-i18n="logTip"></p>
     </details>
   </aside>
 </main>
+<!-- v3i12: anonymous upload switch for every player, at the bottom of the page -->
+<footer id="uploadFoot">
+  <label><input type="checkbox" id="s_upload"> <span data-i18n="sUpload"></span></label>
+  · <span data-i18n="uploadNote"></span>
+</footer>
 
 <script>
 /* ============================================================
@@ -191,6 +247,9 @@ const I18N = {
     micOn:'🎤 마이크 켜기', micReady:'🎤 마이크 켜짐',
     micHint:'마이크가 꺼져 있어요. 키보드 1–4로도 플레이할 수 있어요.',
     micReadyHint:'중국어 한 음절을 말해 보고 음높이 곡선을 확인해 보세요.',
+    micReadyHintPlayer:'한 번에 한 음절씩 말하고 잠깐 멈추세요.',
+    uploadNote:'음높이 숫자만 보내요. 녹음은 저장하지 않아요.',
+    helpTitle:'성조 모양', helpClose:'닫기',
     micErr:m=>`마이크를 열 수 없어요. 「허용」을 눌렀는지 확인하고, 안 되면 Safari·Chrome으로 열어 주세요.`,
     pitchTitle:'실시간 음높이 (내 목소리)',
     detIdle:'한 번에 한 음절씩 말하고 잠깐 멈추세요.',
@@ -206,6 +265,7 @@ const I18N = {
     hudOk:'✓ 맞아요!', hudTry:'다시 읽어 보세요', hudNext:'다음:', hudMiss:'다음 글자로 넘어가요',
     heardPre:'', heardPost:'처럼 들렸어요',
     menuPrivacy:'인식을 개선하기 위해 인식 기록을 익명으로 수집해요 (녹음은 포함되지 않아요). 설정에서 끌 수 있어요.',
+    menuPrivacyPlayer:'인식을 개선하기 위해 인식 기록을 익명으로 수집해요 (녹음은 포함되지 않아요). 화면 맨 아래에서 끌 수 있어요.',
     tip:'소리 크기가 아니라 음높이의 모양으로 판별해요. 1성은 높고 평평하게, 2성은 올라가게, 3성은 내려갔다 올라오게, 4성은 높은 데서 뚝 떨어지게 말하세요. 주변 소음에 맞춰 기준이 자동으로 조정돼요. 음량 막대의 검은 선을 넘으면 목소리로 인식해요.',
     toneName:n=>`${n}성`,
     menuMicHint:'먼저 마이크를 켜 주세요. 마이크 허용 창이 뜨면 「허용」을 눌러야 게임이 목소리를 들을 수 있어요.',
@@ -260,6 +320,9 @@ const I18N = {
     micOn:'🎤 Turn on microphone', micReady:'🎤 Microphone on',
     micHint:'Microphone is off. You can also play with keys 1–4.',
     micReadyHint:'Say one Chinese syllable and watch your pitch curve.',
+    micReadyHintPlayer:'Say one syllable at a time, then pause briefly.',
+    uploadNote:'Only pitch numbers are sent; no audio is recorded.',
+    helpTitle:'Tone shapes', helpClose:'Close',
     micErr:m=>`Can't open the microphone. Check that you tapped "Allow"; if it still fails, open the page in Safari or Chrome.`,
     pitchTitle:'Live pitch (your voice)',
     detIdle:'Say one syllable at a time, then pause briefly.',
@@ -275,6 +338,7 @@ const I18N = {
     hudOk:'✓ Correct!', hudTry:'Try again', hudNext:'Next:', hudMiss:'Next word',
     heardPre:'Sounded like', heardPost:'',
     menuPrivacy:'To improve recognition, recognition logs are collected anonymously (no audio recordings). You can turn this off in the settings.',
+    menuPrivacyPlayer:'To improve recognition, recognition logs are collected anonymously (no audio recordings). You can turn this off at the bottom of the page.',
     tip:'Detection uses the shape of your pitch, not loudness. Tone 1: high and level. Tone 2: rising. Tone 3: dips low, then rises. Tone 4: falls sharply from high. The threshold adapts to background noise automatically; anything past the black line on the level bar counts as voice.',
     toneName:n=>`Tone ${n}`,
     menuMicHint:'Turn on the microphone first. When the permission prompt appears, tap "Allow" so the game can hear you.',
@@ -392,7 +456,15 @@ const CF = '"PingFang SC","Microsoft YaHei","Noto Sans SC","Apple SD Gothic Neo"
 //       the fish after a wrong reading, bigger fish and word cards (UI_SCALE). Recognition and play unchanged.
 // v3i11 = v3i10 + drawing only: a tone mark behind every card not read yet (the current one stronger), a white
 //       ring around the marks, the right / wrong reading shown in the bubble instead of float texts
-const APP_VERSION = "v3i11";
+// v3i12 = v3i11 + player mode (default): live pitch plot, recognition settings and "copy log" hidden, settings
+//       fixed to the defaults; ?dev=1 developer mode shows them; upload switch at the page bottom; logs get dev
+// v3i13 = v3i12 + player mode fits one phone screen: tone legend behind a "?" popup (pauses the game), 1–4
+//       buttons only when the microphone cannot be used, compact title line and microphone area, play area fills
+//       the rest of the screen height
+// v3i14 = v3i13 + start dialog without the card/bar sentence (upload: "turn off at the bottom of the page" in
+//       player mode); desktop player mode in one column fitting the window; phone tutorial bubble laid over
+//       the play area (top or bottom edge, away from the fish and the card)
+const APP_VERSION = "v3i14";
 // Drawing sizes (game units). UI_SCALE enlarges the word cards, the fish (looks only: the hit radius BR is
 // unchanged) and the "sounded like" bubble; change it here only.
 const UI_SCALE = 1.3;
@@ -408,6 +480,24 @@ const BUBBLE_S = 1.5, BUBBLE_FADE = 0.3;
 const LOG_URL = "https://script.google.com/macros/s/AKfycbyf8HQvV4mMb5x-WWOCm2TqMXNlyHWIBGnKH30d9ozhTLjKRKvAMhAzcTMeck7MnibRPw/exec";
 // Recognition exactly as in the last Nov 23 version.
 const cfg = { sens:8, flat:1.6, minMs:100, endMs:160, lenient:true };
+// v3i12: developer mode (?dev=1, remembered in this browser; ?dev=0 turns it off) shows the live pitch plot and
+// the recognition settings, and reads / saves tuned settings. Player mode (default) hides them and always uses
+// the defaults above, whatever is stored. Logged as dev:true/false with every upload.
+const DEV_MODE = (()=>{
+  const q = new URLSearchParams(location.search).get('dev');
+  try{
+    if(q==='1' || q==='0') localStorage.setItem('toneFishDev', q);
+    return localStorage.getItem('toneFishDev')==='1';
+  }catch(e){ return q==='1'; }
+})();
+document.body.classList.toggle('dev', DEV_MODE);
+const DEV_CFG_KEY = 'toneFishDevCfg';
+if(DEV_MODE){
+  try{ const s = JSON.parse(localStorage.getItem(DEV_CFG_KEY) || 'null');
+    if(s) for(const k of ['sens','flat','minMs','endMs','lenient']) if(typeof s[k] === typeof cfg[k]) cfg[k] = s[k];
+  }catch(e){}
+}
+const saveDevCfg = () => { if(DEV_MODE) try{ localStorage.setItem(DEV_CFG_KEY, JSON.stringify(cfg)); }catch(e){} };
 // Adaptive voice gate: track the background-noise level and treat anything clearly above it as voice.
 // Sensitivity 1 → voice must be 5× the noise; 10 → 1.6×.
 let noiseFloor = 0.002, gate = 0.006;
@@ -416,13 +506,13 @@ function updateGate(){ gate = Math.min(0.05, Math.max(0.0015, noiseFloor*gateMul
 function bindSlider(id, key, fmt){
   const s=document.getElementById('s_'+id), o=document.getElementById('o_'+id);
   s.value=cfg[key]; o.textContent=fmt(cfg[key]);
-  s.oninput=()=>{cfg[key]=parseFloat(s.value); o.textContent=fmt(cfg[key]);};
+  s.oninput=()=>{cfg[key]=parseFloat(s.value); o.textContent=fmt(cfg[key]); saveDevCfg();};
 }
 bindSlider('sens','sens',v=>v+'');
 bindSlider('flat','flat',v=>v.toFixed(1));
 bindSlider('min','minMs',v=>v+'');
 bindSlider('end','endMs',v=>v+'');
-{ const c=document.getElementById('s_lenient'); c.checked=cfg.lenient; c.onchange=()=>{ cfg.lenient=c.checked; }; }
+{ const c=document.getElementById('s_lenient'); c.checked=cfg.lenient; c.onchange=()=>{ cfg.lenient=c.checked; saveDevCfg(); }; }
 document.getElementById('logBtn').onclick=()=>copyRecLog();
 // Anonymous player ID: 8 random characters made on the first visit and kept in this browser. It only tells
 // logs of the same player apart; nothing else about the player is stored or sent.
@@ -504,7 +594,11 @@ const micBtn=document.getElementById('micBtn'), micStatus=document.getElementByI
 function renderMic(){
   micBtn.textContent = micOn ? L().micReady : L().micOn;
   micBtn.disabled = micOn;
-  micStatus.textContent = micErrMsg ? L().micErr(micErrMsg) : (micOn ? L().micReadyHint : L().micHint);
+  micStatus.textContent = micErrMsg ? L().micErr(micErrMsg) : (micOn ? (DEV_MODE ? L().micReadyHint : L().micReadyHintPlayer) : L().micHint);
+  // v3i13: the 1–4 buttons show in player mode only when the microphone cannot be used
+  const noMic = !!micErrMsg || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  document.body.classList.toggle('nomic', noMic);
+  setTimeout(layout, 0);   // the text under the button (and the buttons) can change the height left for the game
 }
 // Turn the microphone on. Returns true when it is listening. Called from the side-panel button, from the
 // start menu, and automatically by "Start game" / "Tutorial" so the permission prompt comes BEFORE play.
@@ -655,7 +749,7 @@ function uploadGame(reason){
   const payload = { app:document.title, version:APP_VERSION, playerId:PLAYER_ID,
     sentAt:now.toISOString(), tzOffsetMin:-now.getTimezoneOffset(), startedAt:gameStartedAt, part:gamePart, end:reason,
     accuracy: decided.length ? Math.round(1000*ok/decided.length)/1000 : null, syllables:decided.length,
-    ua:navigator.userAgent.slice(0,80), cfg, log };
+    ua:navigator.userAgent.slice(0,80), cfg, dev:DEV_MODE, log };   // dev (v3i12): made in developer mode
   gamePart++;
   let body = JSON.stringify(payload);
   while(body.length > 190000 && payload.log.length > 5){ payload.log = payload.log.slice(Math.ceil(payload.log.length*0.1)); body = JSON.stringify(payload); }
@@ -684,7 +778,7 @@ async function copyRecLog(){
   const msg=document.getElementById('logMsg');
   if(!recLog.length){ msg.textContent=L().logEmpty; return; }
   const misses=recLog.filter(e=>e.want && e.heard!==e.want).length;
-  const text=JSON.stringify({app:document.title, version:APP_VERSION, ua:navigator.userAgent.slice(0,80), cfg, misses, log:recLog});
+  const text=JSON.stringify({app:document.title, version:APP_VERSION, ua:navigator.userAgent.slice(0,80), cfg, dev:DEV_MODE, misses, log:recLog});
   try{ await navigator.clipboard.writeText(text); msg.textContent=L().logCopied(recLog.length, misses); return; }catch(e){}
   // clipboard blocked: show the text so it can be copied by hand
   let ta=document.getElementById('logText');
@@ -1138,6 +1232,7 @@ const LAST_SPAN = 8;
 const REF_SHAPE = {1:[0,0,0,0,0,0,0,0], 2:[0,-0.3,-0.4,0,0.8,1.7,2.5,3], 3:[0,-1,-2,-2.8,-3,-2.8,-2.2,-1.5], 4:[0,-0.4,-1.2,-2.2,-3.2,-4,-4.6,-5]};
 function drawPitch(now){
   const W=pc.clientWidth, H=pc.clientHeight;
+  if(!W || !H) return;   // v3i12: hidden in player mode (size 0): nothing to draw
   px.clearRect(0,0,W,H);
   px.strokeStyle='#ece6da'; px.lineWidth=1;
   for(let i=1;i<4;i++){ px.beginPath(); px.moveTo(0,H*i/4); px.lineTo(W,H*i/4); px.stroke(); }
@@ -1202,6 +1297,15 @@ function layout(){
   const tall = cssW < 560 || (portrait && cssW < 760);
   let cssH = tall ? cssW*1.2 : cssW*0.6;
   cssH = Math.min(cssH, tall ? Math.max(300, vh*0.62) : Math.max(260, vh - headerH - 12));
+  // v3i13: player mode on phones: the play area takes the screen height (visual viewport, like 100dvh) minus
+  // everything else on the page (title line, microphone area, bottom line), at least 300 px as before
+  if(!DEV_MODE){
+    const viewH = window.visualViewport ? visualViewport.height : innerHeight;
+    const rest = document.body.getBoundingClientRect().height - (cv.getBoundingClientRect().height || 0);
+    if(tall) cssH = Math.max(300, Math.floor(viewH - rest));
+    // v3i14 desktop player mode: the 5:3 play area, but not taller than what the window leaves (at least 260)
+    else cssH = Math.min(cssW*0.6, Math.max(260, Math.floor(viewH - rest)));
+  }
   let h = cssH/s;
   if(h < 400){ s = cssH/400; h = 400; w = cssW/s; }   // short landscape phones: zoom out instead
   W = Math.round(w); H = Math.round(h); NARROW = tall;
@@ -1995,10 +2099,9 @@ function showMenu(){
     ${micBlock}
     <p>${L().menuP1}</p>
     <div class="moves">${moves}</div>
-    <p>${L().menuP2}</p>
     <p>${L().menuTiming}</p>
     <p>${L().menuP3}</p>
-    <p class="tip">${L().menuPrivacy}</p>
+    <p class="tip">${DEV_MODE ? L().menuPrivacy : L().menuPrivacyPlayer}</p>
     ${first ? `<p><b>${L().tutorialRec}</b></p>` : ''}
     <div class="row">
       ${first ? `<button class="share" id="tutB">▶ ${L().tutorial}</button>` : ''}
@@ -2069,9 +2172,19 @@ function renderTutDone(){
 coachSkip.onclick=()=>finishTutorial();
 // Wide screens: keep the bubble right of the fish and in the half of the screen away from the glowing card
 function positionCoach(){
-  if(NARROW || coachEl.classList.contains('hidden')) return;
+  if(coachEl.classList.contains('hidden')) return;
   const s = cv.clientWidth / W, t = game.targetRef;
   const cardY = t ? (t.type==='gate' ? laneY(t.gap) : laneY(t.type==='glass' ? t.fromLane : t.lane)) : H*0.7;
+  // v3i14 phones: laid over the play area along its top edge (under the score) or its bottom edge (above the
+  // sand), whichever covers less of the fish and of the card to read; no longer under the play area
+  if(NARROW){
+    const ch = coachEl.offsetHeight, top = Math.round(58*s), bot = Math.round(GROUND*s) - ch - 6;
+    const near = [[game.bird.y*s, (BR+12)*UI_SCALE*s], [t ? cardY*s : null, 40*s]];
+    const cover = y0 => near.reduce((o,[c,r]) => c==null ? o : o + Math.max(0, Math.min(y0+ch, c+r) - Math.max(y0, c-r)), 0);
+    const y = cover(top) <= cover(bot) ? top : bot;
+    coachEl.style.left = ''; coachEl.style.bottom = 'auto'; coachEl.style.top = y+'px';
+    return;
+  }
   coachEl.style.left = Math.round((BX+BR+18)*s)+'px';
   if(cardY > H/2){ coachEl.style.top = Math.round(58*s)+'px'; coachEl.style.bottom = 'auto'; }
   else { coachEl.style.bottom = Math.round((H-GROUND+8)*s)+'px'; coachEl.style.top = 'auto'; }
@@ -2228,7 +2341,28 @@ function onResize(){ clearTimeout(resizeTimer); resizeTimer=setTimeout(()=>{ lay
 addEventListener('resize', onResize);
 addEventListener('orientationchange', onResize);
 if(window.ResizeObserver) new ResizeObserver(onResize).observe(stageWrap);
+if(window.visualViewport) visualViewport.addEventListener('resize', onResize);   // v3i13: phone browser bars
 layout(); sizePitch(); applyLang();
+layout();   // v3i13: again, now that the texts are in (their height decides the play area on phones)
+// v3i13: "?" button: tone shapes and example words in a small popup; the game pauses while it is open
+{
+  const pop = document.getElementById('helpPop'), helpLegend = document.getElementById('helpLegend');
+  let pausedByHelp = false;
+  const close = () => { pop.classList.add('hidden'); if(pausedByHelp && state==='pause') state='play'; pausedByHelp = false; };
+  document.getElementById('helpBtn').onclick = e => {
+    e.currentTarget.blur();
+    helpLegend.innerHTML = legend.innerHTML;   // the same content as the tone legend card (current language)
+    if(state==='play'){ state='pause'; pausedByHelp = true; }
+    pop.classList.remove('hidden');
+  };
+  document.getElementById('helpClose').onclick = close;
+  pop.onclick = e => { if(e.target === pop) close(); };
+  // while it is open, keys do not reach the game (Esc / Enter / Space close it)
+  addEventListener('keydown', e => {
+    if(pop.classList.contains('hidden')) return;
+    e.stopImmediatePropagation(); if(['Escape','Enter',' '].includes(e.key)){ e.preventDefault(); close(); }
+  }, true);
+}
 requestAnimationFrame(loop);
 </script>
 </body>
